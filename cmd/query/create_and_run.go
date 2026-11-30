@@ -95,7 +95,7 @@ func runCreateAndRun(cmd *cobra.Command, _ []string) error {
 	}
 	raw, err := cmdutil.CallTool(cmd, "createAndExecuteQuery", args, &res)
 	if err != nil {
-		return err
+		return privateLimitError(err)
 	}
 
 	var errs []error
