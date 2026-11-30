@@ -2,8 +2,6 @@ package dashboard_test
 
 import (
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -67,11 +65,10 @@ func TestUpdateWidgetRejectsBadInput(t *testing.T) {
 	}
 }
 
-func TestImageSavesInlineJPEGAndHidesShareURL(t *testing.T) {
+func TestImageSavesInlineJPEG(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d.jpg")
 	fake := &dunemcptest.Fake{
 		Results: map[string]string{"getDashboardImage": `{"dashboardId":5,"dashboardUrl":"https://dune.com/alice/d",
-			"dashboardImageUrl":"https://api.dune.com/screenshot?url=https://dune.com/alice/d/SHAREKEY",
 			"imageIncluded":true,"withheldVisualizationIds":[]}`},
 		Images: map[string][][]byte{"getDashboardImage": {{0xff, 0xd8, 0x01}}},
 	}
@@ -82,54 +79,25 @@ func TestImageSavesInlineJPEGAndHidesShareURL(t *testing.T) {
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, []byte{0xff, 0xd8, 0x01}, got)
-	assert.NotContains(t, out, "SHAREKEY")
 	var printed map[string]any
 	require.NoError(t, json.Unmarshal([]byte(out), &printed))
 	assert.Equal(t, path, printed["file"])
 }
 
-func TestImageDownloadsWhenTooLargeToInline(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "image/jpeg")
-		_, _ = w.Write([]byte("big-jpeg"))
-	}))
-	t.Cleanup(srv.Close)
-	path := filepath.Join(t.TempDir(), "d.jpg")
-	fake := &dunemcptest.Fake{Results: map[string]string{"getDashboardImage": `{"dashboardId":5,
-		"dashboardUrl":"https://dune.com/alice/d","dashboardImageUrl":"` + srv.URL + `/KEY",
-		"imageIncluded":false,"withheldVisualizationIds":[]}`}}
-	out, err := runDash(fake, "image", "5", "--file", path)
-	require.NoError(t, err)
-	got, _ := os.ReadFile(path)
-	assert.Equal(t, "big-jpeg", string(got))
-	assert.NotContains(t, out, "KEY")
-}
-
-func imageFake(url string) *dunemcptest.Fake {
-	return &dunemcptest.Fake{Results: map[string]string{"getDashboardImage": `{"dashboardId":5,
-		"dashboardUrl":"https://dune.com/alice/d","dashboardImageUrl":"` + url + `",
-		"imageIncluded":false,"withheldVisualizationIds":[]}`}}
-}
-
-func TestImageDownloadFailuresKeepTheShareKeyOut(t *testing.T) {
-	closed := httptest.NewServer(http.NotFoundHandler())
-	closed.Close()
-	html := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		_, _ = w.Write([]byte("<html>login</html>"))
-	}))
-	t.Cleanup(html.Close)
-	forbidden := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-	}))
-	t.Cleanup(forbidden.Close)
-
-	for name, base := range map[string]string{"connection refused": closed.URL, "html page": html.URL, "403": forbidden.URL} {
-		t.Run(name, func(t *testing.T) {
+func TestImageOmittedReasonIsReported(t *testing.T) {
+	for reason, want := range map[string]string{
+		"too_large":        "too large to return; open it on dune.com: https://dune.com/alice/d",
+		"sharing_disabled": "allows no share links",
+		"":                 "returned no image for dashboard 5",
+	} {
+		t.Run(reason, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "d.jpg")
-			_, err := runDash(imageFake(base+"/SHAREKEY"), "image", "5", "--file", path)
+			fake := &dunemcptest.Fake{Results: map[string]string{"getDashboardImage": `{"dashboardId":5,
+				"dashboardUrl":"https://dune.com/alice/d","imageIncluded":false,
+				"imageOmittedReason":"` + reason + `","withheldVisualizationIds":[]}`}}
+			_, err := runDash(fake, "image", "5", "--file", path)
 			require.Error(t, err)
-			assert.NotContains(t, err.Error(), "SHAREKEY")
+			assert.Contains(t, err.Error(), want)
 			assert.NoFileExists(t, path)
 		})
 	}
