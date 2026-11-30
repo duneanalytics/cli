@@ -48,6 +48,12 @@ func printExecutionResult(w io.Writer, r executionResult) {
 		fmt.Fprintf(w, "State:        %s\n", r.State)
 		return
 	}
+	// Withheld rows come back as a notice without data; a table would read as
+	// an empty result.
+	if r.Data == nil && r.Notice != "" {
+		fmt.Fprintln(w, r.Notice)
+		return
+	}
 	var columns []string
 	total := 0
 	credits := ""
