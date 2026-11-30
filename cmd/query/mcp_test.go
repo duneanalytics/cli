@@ -86,6 +86,35 @@ func TestCreateToolError(t *testing.T) {
 	assert.EqualError(t, root.Execute(), "folder_ambiguous: pick a folder_id")
 }
 
+func TestCreateAtThePrivateLimit(t *testing.T) {
+	limit := errors.New("The team has used all of its private queries, so this query would be public. Nothing was " +
+		"created. Tell the user it will be public and ask whether that is OK; only if they agree, create it again " +
+		"with public_if_private_limit_reached: true.")
+	for _, tool := range []string{"createDuneQuery", "createAndExecuteQuery"} {
+		sub := map[string]string{"createDuneQuery": "create", "createAndExecuteQuery": "create-and-run"}[tool]
+		t.Run(sub, func(t *testing.T) {
+			// Without the flag, the error names the CLI flag instead of the MCP argument.
+			fake := &dunemcptest.Fake{Errors: map[string]error{tool: limit}}
+			root, _ := newMCPRoot(fake)
+			root.SetArgs([]string{"query", sub, "--name", "T", "--sql", "S"})
+			err := root.Execute()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "run the command again with --public-if-private-limit-reached")
+			assert.NotContains(t, err.Error(), "public_if_private_limit_reached")
+			assert.NotContains(t, fake.Last().Args, "public_if_private_limit_reached")
+
+			// With it, the consent is passed on.
+			fake = &dunemcptest.Fake{Results: map[string]string{tool: createAndRunResult, "createDuneQuery": `{"query_id":1}`}}
+			root, _ = newMCPRoot(fake)
+			root.SetArgs([]string{"query", sub, "--name", "T", "--sql", "S", "--public-if-private-limit-reached"})
+			require.NoError(t, root.Execute())
+			var args map[string]any
+			require.NoError(t, json.Unmarshal([]byte(fake.Last().Args), &args))
+			assert.Equal(t, true, args["public_if_private_limit_reached"])
+		})
+	}
+}
+
 const createAndRunResult = `{
 	"query":{"query_id":11,"url":"https://dune.com/queries/11"},
 	"execution":{"execution_id":"01EXEC","state":"COMPLETED","engine_used":"small"},

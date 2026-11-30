@@ -1,7 +1,9 @@
 package query
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/duneanalytics/cli/cmdutil"
 	"github.com/duneanalytics/cli/output"
@@ -48,6 +50,9 @@ func addCreateFlags(cmd *cobra.Command) {
 	cmd.Flags().String("folder-name", "",
 		"save the query into the folder with this name; fails if several folders share it")
 	cmd.Flags().String("parameters", "", parametersHelp)
+	cmd.Flags().Bool("public-if-private-limit-reached", false,
+		"if --private is not set, the team's queries are private by default, and its private query limit is used up, "+
+			"create the query public instead of failing")
 	cmd.MarkFlagsMutuallyExclusive("folder-id", "folder-name")
 	_ = cmd.MarkFlagRequired("name")
 	_ = cmd.MarkFlagRequired("sql")
@@ -58,6 +63,16 @@ const parametersHelp = `query parameters as a JSON array, @path, or @-: ` +
 	`[{"key":"days","type":"number","value":"30"}]; ` +
 	`type is text, number, date, or enum (with "enumOptions"); reference them in SQL as {{key}}`
 
+// privateLimitError replaces the MCP's error at a team's private query limit,
+// which tells an AI assistant to ask the user, with the CLI flag that agrees.
+func privateLimitError(err error) error {
+	if err != nil && strings.Contains(err.Error(), "public_if_private_limit_reached") {
+		return errors.New("the team has used all of its private queries, so this query would be public; " +
+			"nothing was created. To create it public, run the command again with --public-if-private-limit-reached")
+	}
+	return err
+}
+
 // createArgs returns the createDuneQuery arguments for the flags of query create
 // and create-and-run.
 func createArgs(cmd *cobra.Command) (map[string]any, error) {
@@ -67,6 +82,8 @@ func createArgs(cmd *cobra.Command) (map[string]any, error) {
 		"private":     "is_private",
 		"folder-id":   "folder_id",
 		"folder-name": "folder_name",
+
+		"public-if-private-limit-reached": "public_if_private_limit_reached",
 	})
 	sql, err := cmdutil.FileFlag(cmd, "sql")
 	if err != nil {
@@ -92,7 +109,7 @@ func runCreate(cmd *cobra.Command, _ []string) error {
 	}
 	var resp models.CreateQueryResponse
 	if _, err := cmdutil.CallTool(cmd, "createDuneQuery", args, &resp); err != nil {
-		return err
+		return privateLimitError(err)
 	}
 
 	w := cmd.OutOrStdout()
