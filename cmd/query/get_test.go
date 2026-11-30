@@ -129,13 +129,15 @@ func TestGetEmptyDescriptionAndTags(t *testing.T) {
 func TestGetShowsTheLatestExecution(t *testing.T) {
 	mock := &mockClient{getQueryFn: func(int) (*models.GetQueryResponse, error) { return testQueryResponse, nil }}
 	fake := &dunemcptest.Fake{Results: map[string]string{"getDuneQuery": `{"query_id":4125432,
-		"latest_execution_id":"01EXEC","latest_execution_state":"QUERY_STATE_COMPLETED"}`}}
+		"latest_execution_id":"01EXEC","latest_execution_state":"QUERY_STATE_COMPLETED",
+		"folder":{"folder_id":"fld_1","path":"/Research/RWA"},"folder_access":"available"}`}}
 
 	root, buf := newTestRootWithMCP(mock, fake)
 	root.SetArgs([]string{"query", "get", "4125432"})
 	require.NoError(t, root.Execute())
 	assert.JSONEq(t, `{"query_id":4125432}`, fake.Last().Args)
 	assert.Contains(t, buf.String(), "Last run:    01EXEC (COMPLETED)")
+	assert.Contains(t, buf.String(), "Folder:      /Research/RWA (fld_1)")
 
 	// JSON keeps every REST field and adds the latest execution.
 	root, buf = newTestRootWithMCP(mock, fake)
@@ -146,6 +148,8 @@ func TestGetShowsTheLatestExecution(t *testing.T) {
 	assert.Equal(t, "SELECT 1", got["query_sql"])
 	assert.Equal(t, "01EXEC", got["latest_execution_id"])
 	assert.Equal(t, "QUERY_STATE_COMPLETED", got["latest_execution_state"])
+	assert.Equal(t, map[string]any{"folder_id": "fld_1", "path": "/Research/RWA"}, got["folder"])
+	assert.Equal(t, "available", got["folder_access"])
 }
 
 func TestGetNeverRun(t *testing.T) {

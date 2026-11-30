@@ -138,6 +138,11 @@ func TestSearchOwnedOnly(t *testing.T) {
 
 	assert.JSONEq(t, `{"search_string":"dex","scope":"owned_only"}`, fake.Last().Args)
 	assert.Regexp(t, `4700\s+DEX Volume\s+remix`, buf.String())
+
+	root, _ = newMCPRoot(fake)
+	root.SetArgs([]string{"query", "search", "--query", "dex", "--folder-id", "fld_1"})
+	require.NoError(t, root.Execute())
+	assert.JSONEq(t, `{"search_string":"dex","folder_id":"fld_1"}`, fake.Last().Args)
 }
 
 func TestCreateAndRunJSONIsTheToolResult(t *testing.T) {
