@@ -17,6 +17,7 @@ func NewQueryCmd() *cobra.Command {
 			"  archive  - Hide a query from the library (still retrievable by ID)\n" +
 			"  run      - Execute a saved query by ID and display results\n" +
 			"  run-sql  - Execute raw DuneSQL inline without saving a query\n" +
+			"  results  - Show a saved query's latest stored result without running it\n" +
 			"  alert    - Schedule a query and get notified when a run returns rows",
 	}
 	cmd.AddCommand(newCreateCmd())
@@ -27,6 +28,7 @@ func NewQueryCmd() *cobra.Command {
 	cmd.AddCommand(newArchiveCmd())
 	cmd.AddCommand(newRunCmd())
 	cmd.AddCommand(newRunSQLCmd())
+	cmd.AddCommand(newResultsCmd())
 	cmd.AddCommand(newAlertCmd())
 	return cmd
 }
