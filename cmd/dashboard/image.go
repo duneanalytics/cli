@@ -2,11 +2,7 @@ package dashboard
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -28,7 +24,9 @@ Rendering takes several seconds.
 
 Dune withholds the image when a chart on the dashboard shows enterprise datasets
 that are not available to AI tools, or a query that has never completed; the
-command then fails and lists those visualizations.
+command then fails and lists those visualizations. It also fails when the image
+is too large to return, or when the dashboard is private and its owner team
+allows no share links.
 
 For a private dashboard, rendering needs a share link: Dune reuses the
 dashboard's active share link or creates one, as the Share button on dune.com
@@ -50,7 +48,7 @@ Examples:
 type dashboardImage struct {
 	DashboardID              int    `json:"dashboardId"`
 	DashboardURL             string `json:"dashboardUrl"`
-	DashboardImageURL        string `json:"dashboardImageUrl"`
+	ImageOmittedReason       string `json:"imageOmittedReason"`
 	WithheldVisualizationIDs []int  `json:"withheldVisualizationIds"`
 }
 
@@ -78,30 +76,27 @@ func runImage(cmd *cobra.Command, args []string) error {
 			"that are not available to AI tools, or a query that has never completed", strings.Join(ids, ", "))
 	}
 
-	var jpeg []byte
-	switch {
-	case len(images) > 0:
-		jpeg = images[0]
-	case res.DashboardImageURL != "":
-		// The tool leaves out images larger than it returns inline.
-		if jpeg, err = download(cmd, res.DashboardImageURL); err != nil {
-			return err
+	if len(images) == 0 {
+		switch res.ImageOmittedReason {
+		case "too_large":
+			return fmt.Errorf("the image of dashboard %d is too large to return; open it on dune.com: %s",
+				dashboardID, res.DashboardURL)
+		case "sharing_disabled":
+			return fmt.Errorf("dashboard %d is private and its owner team allows no share links, "+
+				"so it cannot be rendered", dashboardID)
 		}
-	default:
 		return fmt.Errorf("getDashboardImage returned no image for dashboard %d", dashboardID)
 	}
-	if err := os.WriteFile(path, jpeg, 0o644); err != nil {
+	if err := os.WriteFile(path, images[0], 0o644); err != nil {
 		return err
 	}
 
 	w := cmd.OutOrStdout()
 	if output.FormatFromCmd(cmd) == output.FormatJSON {
-		// The image URL of a private dashboard carries its share key, so it is left out.
 		var out map[string]any
 		if err := json.Unmarshal(raw, &out); err != nil {
 			return err
 		}
-		delete(out, "dashboardImageUrl")
 		delete(out, "imageIncluded")
 		out["file"] = path
 		return output.PrintJSON(w, out)
@@ -109,29 +104,4 @@ func runImage(cmd *cobra.Command, args []string) error {
 	fmt.Fprintf(w, "Saved an image of dashboard %d to %s\n", dashboardID, path)
 	fmt.Fprintf(w, "Dashboard: %s\n", res.DashboardURL)
 	return nil
-}
-
-func download(cmd *cobra.Command, imageURL string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(cmd.Context(), http.MethodGet, imageURL, nil)
-	if err != nil {
-		return nil, errors.New("getDashboardImage returned an invalid image URL")
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		// Drop the URL from the error: it may carry the dashboard's share key.
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			err = urlErr.Err
-		}
-		return nil, fmt.Errorf("downloading the dashboard image: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("downloading the dashboard image failed: %s", resp.Status)
-	}
-	// A 200 with an HTML error or login page must not be saved as the image.
-	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "image/") {
-		return nil, fmt.Errorf("downloading the dashboard image failed: got %q instead of an image", ct)
-	}
-	return io.ReadAll(resp.Body)
 }
