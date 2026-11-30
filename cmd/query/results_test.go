@@ -44,6 +44,7 @@ func TestResultsWithheldRowsShowTheNotice(t *testing.T) {
 	out, err := runResults(fake, "42")
 	require.NoError(t, err)
 	assert.Contains(t, out, "Rows withheld: licensed dataset")
+	assert.NotContains(t, out, "0 of 0 rows")
 }
 
 func TestResultsFailedRunIsAnError(t *testing.T) {
@@ -51,6 +52,11 @@ func TestResultsFailedRunIsAnError(t *testing.T) {
 		"executionId":"01E","state":"FAILED","errorMessage":"line 1: syntax error"}`}}
 	_, err := runResults(fake, "42")
 	assert.EqualError(t, err, "execution 01E failed: line 1: syntax error")
+
+	// -o json prints the result and still fails, so scripts see the failure.
+	out, err := runResults(fake, "42", "-o", "json")
+	assert.EqualError(t, err, "execution 01E failed: line 1: syntax error")
+	assert.Contains(t, out, `"state": "FAILED"`)
 }
 
 func TestResultsRejectsBadQueryID(t *testing.T) {
