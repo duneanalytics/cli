@@ -65,7 +65,11 @@ func runResults(cmd *cobra.Command, args []string) error {
 	}
 	w := cmd.OutOrStdout()
 	if output.FormatFromCmd(cmd) == output.FormatJSON {
-		return output.PrintRawJSON(w, raw)
+		// A failed stored run still fails the command, so scripts see it.
+		if err := output.PrintRawJSON(w, raw); err != nil {
+			return err
+		}
+		return res.Err()
 	}
 	if err := res.Err(); err != nil {
 		return err
