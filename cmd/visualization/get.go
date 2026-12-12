@@ -19,8 +19,9 @@ func newGetCmd() *cobra.Command {
 			"query ID, timestamps, and links to the interactive chart and its image. Use this\n" +
 			"to inspect an existing visualization before updating it, or to review the options\n" +
 			"format for a given type.\n\n" +
-			"For a private or temporary query, the chart links carry a read-only API key for\n" +
-			"that query, which Dune creates the first time it is needed: do not share them.\n\n" +
+			"For a private or temporary query, the chart link is the query's page on dune.com,\n" +
+			"which opens only for people with access to the query. The image link works for\n" +
+			"anyone for an hour: share it only with people who may see the chart.\n\n" +
 			"Use -o json to get the full options object for programmatic use.\n\n" +
 			"Examples:\n" +
 			"  dune viz get 12345\n" +

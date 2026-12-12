@@ -346,3 +346,13 @@ func TestResultsWaitRecoversFromAnError(t *testing.T) {
 	assert.Equal(t, 2, statusCalls)
 	assert.Contains(t, buf.String(), "2 rows")
 }
+
+// The result filter grammar has != and ILIKE but no IS: core#8547 found the
+// documented IS NOT NULL fails, and the REST endpoint answers it with a syntax error.
+func TestResultsHelpListsTheFilterGrammar(t *testing.T) {
+	cmd, _, err := execution.NewExecutionCmd().Find([]string{"results"})
+	require.NoError(t, err)
+	assert.Contains(t, cmd.Long, "operators =, !=, <, <=, >, >=, LIKE,")
+	assert.Contains(t, cmd.Long, "ILIKE, IN (...);")
+	assert.Contains(t, cmd.Long, "Not supported: NOT, IS NULL,\n              IS NOT NULL")
+}

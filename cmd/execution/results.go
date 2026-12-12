@@ -34,8 +34,10 @@ func newResultsCmd() *cobra.Command {
 			"Shape the rows on the server instead of downloading them all:\n" +
 			"  --columns   return only these columns, in this order\n" +
 			"  --filter    keep rows matching a WHERE-like expression: <column> <operator> <literal>,\n" +
-			"              combined with AND/OR and parentheses; operators =, <, <=, >, >=, LIKE,\n" +
-			"              IN (...), IS NOT NULL; dates as strings, e.g. block_time > '2026-03-01'\n" +
+			"              combined with AND/OR and parentheses; operators =, !=, <, <=, >, >=, LIKE,\n" +
+			"              ILIKE, IN (...); string or non-negative number literals, with dates as\n" +
+			"              strings, e.g. block_time > '2026-03-01'. Not supported: NOT, IS NULL,\n" +
+			"              IS NOT NULL, <>, negative numbers, functions, NULLS FIRST/LAST\n" +
 			"  --sort-by   ORDER BY fragments in priority order, e.g. '\"amount\" DESC' (repeatable)\n" +
 			"  --sample    a random sample of about N rows; the count varies from call to call, and\n" +
 			"              --sample cannot be combined with --limit or --offset\n" +
