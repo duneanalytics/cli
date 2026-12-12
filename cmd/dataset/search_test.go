@@ -178,3 +178,22 @@ func TestSize(t *testing.T) {
 	assert.Regexp(t, `delta_prod:dex.other\s+not found`, out)
 	assert.Contains(t, out, "Warning: one table had no size")
 }
+
+// A curated table with licensed columns (core#8338) carries searchTables'
+// licence_notice; the REST search does not return it.
+const licensedResult = `{"total":2,"results":[{"full_name":"dex.trades","category":"spell",
+	"columns":[{"name":"isin","type":"varchar","data_licences":["anna"]}],
+	"licence_notice":"LICENSED DATA. Columns isin hold third-party data licensed to Dune."}]}`
+
+func TestSearchShowsTheLicenceNotice(t *testing.T) {
+	fake := &dunemcptest.Fake{Results: map[string]string{"searchTables": licensedResult}}
+	_, out, _, err := runSearch(t, fake, "--query", "isin")
+	require.NoError(t, err)
+	assert.Contains(t, out, "\ndex.trades: LICENSED DATA. Columns isin hold third-party data licensed to Dune.\n")
+	assert.NotContains(t, out, "my.private_table: ")
+
+	_, out, _, err = runSearch(t, fake, "--query", "isin", "-o", "json")
+	require.NoError(t, err)
+	assert.Contains(t, out, `"licence_notice": "LICENSED DATA. Columns isin hold third-party data licensed to Dune."`)
+	assert.Contains(t, out, `"data_licences"`)
+}
