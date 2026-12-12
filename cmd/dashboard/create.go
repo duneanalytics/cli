@@ -2,7 +2,9 @@ package dashboard
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/duneanalytics/cli/cmdutil"
 	"github.com/duneanalytics/cli/output"
@@ -39,7 +41,11 @@ Examples:
     --visualization-ids 111,222 --columns-per-row 1 -o json
 
   # Private dashboard
-  dune dashboard create --name "Internal Metrics" --private -o json`,
+  dune dashboard create --name "Internal Metrics" --private -o json
+
+When --private is not set and the team's dashboards are private by default, a team
+that has used all of its private dashboards gets an error and nothing is created.
+Add --public-if-private-limit-reached to create the dashboard public instead.`,
 		RunE: runCreate,
 	}
 
@@ -48,6 +54,8 @@ Examples:
 	cmd.Flags().Int64Slice("visualization-ids", nil, "visualization IDs to add (comma-separated)")
 	cmd.Flags().String("text-widgets", "", `text widgets JSON array, e.g. '[{"text":"# Title"}]'`)
 	cmd.Flags().Int32("columns-per-row", 2, "visualizations per row: 1, 2, or 3")
+	cmd.Flags().Bool("public-if-private-limit-reached", false,
+		"create the dashboard public if the team's dashboards are private by default and it has no private dashboards left")
 	_ = cmd.MarkFlagRequired("name")
 	output.AddFormatFlag(cmd, "text")
 
@@ -85,6 +93,18 @@ func runCreate(cmd *cobra.Command, _ []string) error {
 	}
 
 	resp, err := client.CreateDashboard(req)
+	// Core refuses to make a dashboard public at the team's private limit without
+	// the caller's consent, and its error names the MCP argument that gives it
+	// (core#8454). REST has no such field, so consent is a request for a public
+	// dashboard, which core accepts in exactly that case.
+	if err != nil && strings.Contains(err.Error(), "publicIfPrivateLimitReached") {
+		if public, _ := cmd.Flags().GetBool("public-if-private-limit-reached"); !public {
+			return errors.New("the team has used all of its private dashboards, so this dashboard would be public; " +
+				"nothing was created. To create it public, run the command again with --public-if-private-limit-reached")
+		}
+		req.IsPrivate = new(bool)
+		resp, err = client.CreateDashboard(req)
+	}
 	if err != nil {
 		return err
 	}
