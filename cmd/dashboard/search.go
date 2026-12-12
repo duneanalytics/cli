@@ -11,21 +11,22 @@ import (
 func newSearchCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "search",
-		Short: "Find dashboards by name",
+		Short: "Find dashboards by name, or list your own",
 		Long: "Find dashboards whose name contains the given text (not case-sensitive), to get a\n" +
 			"dashboard ID, or the owner and slug for 'dune dashboard get'. Results include public\n" +
 			"dashboards and the private ones you or your team can access; --owned-only keeps only\n" +
 			"the ones the API key's user or team owns.\n\n" +
+			"Without --query, lists the dashboards the API key's user or team owns, newest first.\n\n" +
 			"Examples:\n" +
+			"  dune dashboard search\n" +
 			"  dune dashboard search --query dex\n" +
 			"  dune dashboard search --query \"stablecoin supply\" --owned-only -o json",
 		Args: cobra.NoArgs,
 		RunE: runSearch,
 	}
-	cmd.Flags().String("query", "", "text to find in the dashboard name (required)")
+	cmd.Flags().String("query", "", "text to find in the dashboard name; omit to list your own dashboards, newest first")
 	cmd.Flags().Bool("owned-only", false, "only return dashboards owned by the API key's user or team")
 	cmd.Flags().Int("limit", 20, "maximum number of dashboards to return (1-50)")
-	_ = cmd.MarkFlagRequired("query")
 	output.AddFormatFlag(cmd, "text")
 	return cmd
 }

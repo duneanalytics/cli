@@ -34,3 +34,14 @@ func TestSearchSendsOnlyTheQueryByDefault(t *testing.T) {
 	assert.JSONEq(t, `{"search_string":"nothing"}`, fake.Last().Args)
 	assert.Equal(t, "No dashboards found.\n", buf.String())
 }
+
+func TestSearchWithoutQueryListsOwnDashboards(t *testing.T) {
+	fake := &dunemcptest.Fake{Results: map[string]string{"searchDuneDashboards": searchResult}}
+	root, buf := dunemcptest.NewRoot(dashboard.NewDashboardCmd(), fake)
+	root.SetArgs([]string{"dashboard", "search", "--limit", "5"})
+	require.NoError(t, root.Execute())
+
+	// Without search_string the MCP lists the caller's own dashboards (core#8564).
+	assert.JSONEq(t, `{"limit":5}`, fake.Last().Args)
+	assert.Regexp(t, `5120\s+DEX Metrics`, buf.String())
+}
