@@ -63,3 +63,11 @@ func TestCreateAtThePrivateLimit(t *testing.T) {
 	require.NotNil(t, client.requests[1].IsPrivate)
 	assert.False(t, *client.requests[1].IsPrivate)
 }
+
+func TestCreatePrivateAndPublicFallbackConflict(t *testing.T) {
+	client := &atPrivateLimit{}
+	_, err := runCreate(client, "--private", "--public-if-private-limit-reached")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "none of the others can be")
+	assert.Empty(t, client.requests)
+}
