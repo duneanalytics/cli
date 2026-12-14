@@ -98,9 +98,12 @@ func runUsage(cmd *cobra.Command, _ []string) error {
 		if _, err := cmdutil.CallTool(cmd, "getUsage", args, &res); err != nil {
 			return err
 		}
-		bdRaw = res.Breakdown
-		if err := json.Unmarshal(bdRaw, &bd); err != nil {
-			return fmt.Errorf("reading the usage breakdown: %w", err)
+		// No breakdown in the result: print the plain summary, as before.
+		if len(res.Breakdown) > 0 && string(res.Breakdown) != "null" {
+			bdRaw = res.Breakdown
+			if err := json.Unmarshal(bdRaw, &bd); err != nil {
+				return fmt.Errorf("reading the usage breakdown: %w", err)
+			}
 		}
 	}
 
