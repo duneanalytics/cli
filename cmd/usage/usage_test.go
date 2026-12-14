@@ -208,9 +208,13 @@ func TestUsageGroupByJSONAddsTheBreakdown(t *testing.T) {
 	var got map[string]any
 	require.NoError(t, json.Unmarshal([]byte(out), &got))
 	assert.EqualValues(t, 5, got["private_queries"])
+	// snake_case like the REST fields beside it, at every level.
 	b := got["breakdown"].(map[string]any)
-	assert.EqualValues(t, 450.5, b["totalCredits"])
-	assert.Len(t, b["byQuery"], 2)
+	assert.EqualValues(t, 450.5, b["total_credits"])
+	assert.NotContains(t, b, "totalCredits")
+	require.Len(t, b["by_query"], 2)
+	assert.EqualValues(t, 4700, b["by_query"].([]any)[0].(map[string]any)["query_id"])
+	assert.Equal(t, "01ABC", b["most_expensive_records"].([]any)[0].(map[string]any)["execution_id"])
 }
 
 func TestUsageWithoutGroupByDoesNotCallTheMCP(t *testing.T) {
@@ -221,4 +225,31 @@ func TestUsageWithoutGroupByDoesNotCallTheMCP(t *testing.T) {
 
 	_, err = runBreakdown(t, fake, "--limit", "5")
 	assert.EqualError(t, err, "--limit needs --group-by")
+}
+
+func TestUsageGroupByPrintsEveryGroup(t *testing.T) {
+	fake := &dunemcptest.Fake{Results: map[string]string{"getUsage": `{"breakdown":{
+		"periodStart":"2026-11-01T00:00:00.000Z","periodEnd":"2026-12-01T00:00:00.000Z","totalCredits":30,"recordCount":3,
+		"byRecordType":[{"recordType":"Storage","credits":5,"records":1}],
+		"byProduct":[{"product":null,"credits":5,"records":1}],
+		"byUser":[{"user":null,"credits":5,"records":1},{"user":{"id":9,"handle":null},"credits":25,"records":2}],
+		"byDay":[{"date":"2026-11-02","credits":30,"records":3}],
+		"mostExpensiveRecords":[]}}`}}
+	out, err := runBreakdown(t, fake, "--group-by", "record_type,product,user,day")
+	require.NoError(t, err)
+
+	assert.Regexp(t, `By record type:\nRECORD TYPE\s+CREDITS\s+RECORDS\nStorage\s+5.00\s+1`, out)
+	assert.Regexp(t, `By product:\nPRODUCT\s+CREDITS\s+RECORDS\n-\s+5.00\s+1`, out)
+	// A system record has no user; a user without a handle shows by ID.
+	assert.Regexp(t, `By user:\nUSER\s+CREDITS\s+RECORDS\nsystem\s+5.00\s+1\nuser 9\s+25.00\s+2`, out)
+	assert.Regexp(t, `By day:\nDAY\s+CREDITS\s+RECORDS\n2026-11-02\s+30.00\s+3`, out)
+	assert.NotContains(t, out, "By query:")
+	assert.NotContains(t, out, "Costliest records:")
+}
+
+func TestUsageRejectsAnUnknownGroup(t *testing.T) {
+	fake := &dunemcptest.Fake{}
+	_, err := runBreakdown(t, fake, "--group-by", "query,team")
+	assert.EqualError(t, err, `invalid --group-by "team": use record_type, product, user, query, day`)
+	assert.Empty(t, fake.Calls)
 }
