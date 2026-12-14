@@ -78,7 +78,9 @@ Column names in options must match actual query result columns exactly.
 
 ` + ChartConfigHelp + `
 
-For a private query, the chart and image URLs carry an API key: do not share them.
+For a private or temporary query, the chart link opens only for people with access
+to the query. The image link from --chart-type works for anyone for an hour: share
+it only with people who may see the chart.
 
 Examples:
   # Line chart from a chart config

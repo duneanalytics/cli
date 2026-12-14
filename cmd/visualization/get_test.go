@@ -28,7 +28,7 @@ func (c *restClient) GetVisualization(int) (*models.GetVisualizationResponse, er
 
 const vizResult = `{"id":9,"queryId":7,"type":"chart","chartType":"line","name":"Daily","options":{},
 	"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-02T00:00:00.000Z","isPrivate":true,
-	"interactiveChartUrl":"https://dune.com/embeds/7/9/KEY",
+	"interactiveChartUrl":"https://dune.com/queries/7/9",
 	"chartJpegUrl":"https://core-api.dune.com/public/screenshot?url=x&cache=0"}`
 
 func runGet(args ...string) (*bytes.Buffer, *dunemcptest.Fake, error) {
@@ -60,7 +60,7 @@ func TestGetShowsChartTypeAndLinks(t *testing.T) {
 	out := buf.String()
 	assert.Regexp(t, `Chart Type\s+line`, out)
 	assert.Regexp(t, `Private\s+true`, out)
-	assert.Regexp(t, `Chart URL\s+https://dune.com/embeds/7/9/KEY`, out)
+	assert.Regexp(t, `Chart URL\s+https://dune.com/queries/7/9`, out)
 	assert.Regexp(t, `Image URL\s+https://core-api.dune.com/public/screenshot`, out)
 }
 
@@ -77,5 +77,16 @@ func TestGetJSONKeepsTheRESTFields(t *testing.T) {
 	// The MCP fields are added in the same snake_case style.
 	assert.Equal(t, "line", got["chart_type"])
 	assert.Equal(t, true, got["is_private"])
-	assert.Equal(t, "https://dune.com/embeds/7/9/KEY", got["interactive_chart_url"])
+	assert.Equal(t, "https://dune.com/queries/7/9", got["interactive_chart_url"])
+}
+
+// core#8644 took the share key out of the MCP's chart links: a private or
+// temporary query's chart link is its login-gated page on dune.com.
+func TestHelpDoesNotSayChartLinksCarryAKey(t *testing.T) {
+	for _, sub := range []string{"get", "create"} {
+		cmd, _, err := visualization.NewVisualizationCmd().Find([]string{sub})
+		require.NoError(t, err)
+		assert.NotContains(t, cmd.Long, "API key", sub)
+		assert.Contains(t, cmd.Long, "only for people with access", sub)
+	}
 }
