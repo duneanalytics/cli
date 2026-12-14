@@ -57,6 +57,7 @@ Add --public-if-private-limit-reached to create the dashboard public instead.`,
 	cmd.Flags().Bool("public-if-private-limit-reached", false,
 		"create the dashboard public if the team's dashboards are private by default and it has no private dashboards left")
 	_ = cmd.MarkFlagRequired("name")
+	cmd.MarkFlagsMutuallyExclusive("private", "public-if-private-limit-reached")
 	output.AddFormatFlag(cmd, "text")
 
 	return cmd
@@ -95,14 +96,18 @@ func runCreate(cmd *cobra.Command, _ []string) error {
 	resp, err := client.CreateDashboard(req)
 	// Core refuses to make a dashboard public at the team's private limit without
 	// the caller's consent, and its error names the MCP argument that gives it
-	// (core#8454). REST has no such field, so consent is a request for a public
-	// dashboard, which core accepts in exactly that case.
+	// (core#8454). duneapi passes on only the status (402) and message, not
+	// core's error key, so the message is all there is to match; core's
+	// services/dashboards/ai/create.ts notes this dependency. REST has no consent
+	// field, so consent is a request for a public dashboard, which core accepts
+	// in exactly that case.
 	if err != nil && strings.Contains(err.Error(), "publicIfPrivateLimitReached") {
 		if public, _ := cmd.Flags().GetBool("public-if-private-limit-reached"); !public {
 			return errors.New("the team has used all of its private dashboards, so this dashboard would be public; " +
 				"nothing was created. To create it public, run the command again with --public-if-private-limit-reached")
 		}
-		req.IsPrivate = new(bool)
+		isPrivate := false
+		req.IsPrivate = &isPrivate
 		resp, err = client.CreateDashboard(req)
 	}
 	if err != nil {
