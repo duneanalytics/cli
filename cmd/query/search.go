@@ -17,7 +17,8 @@ func newSearchCmd() *cobra.Command {
 			"queries you or your team can access; --owned-only keeps only the ones the API key's\n" +
 			"user or team owns, and --folder-id keeps only the queries in a folder or its\n" +
 			"subfolders.\n\n" +
-			"Without --query, lists the queries the API key's user or team owns, newest first.\n\n" +
+			"Without --query, lists the queries the API key's user or team owns, newest first;\n" +
+			"--owned-only then changes nothing.\n\n" +
 			"Examples:\n" +
 			"  dune query search\n" +
 			"  dune query search --query \"dex volume\"\n" +
