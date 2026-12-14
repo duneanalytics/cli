@@ -174,6 +174,18 @@ func TestSearchOwnedOnly(t *testing.T) {
 	assert.JSONEq(t, `{"search_string":"dex","folder_id":"fld_1"}`, fake.Last().Args)
 }
 
+func TestSearchWithoutQueryListsOwnQueries(t *testing.T) {
+	fake := &dunemcptest.Fake{Results: map[string]string{"searchDuneQueries": `{"results":[
+		{"query_id":4700,"name":"DEX Volume","owner":{"type":"team","id":1,"handle":"remix","name":"remix"}}]}`}}
+	root, buf := newMCPRoot(fake)
+	root.SetArgs([]string{"query", "search", "--folder-id", "fld_1"})
+	require.NoError(t, root.Execute())
+
+	// Without search_string the MCP lists the caller's own queries (core#8564).
+	assert.JSONEq(t, `{"folder_id":"fld_1"}`, fake.Last().Args)
+	assert.Regexp(t, `4700\s+DEX Volume\s+remix`, buf.String())
+}
+
 func TestCreateAndRunJSONIsTheToolResult(t *testing.T) {
 	fake := &dunemcptest.Fake{Results: map[string]string{"createAndExecuteQuery": createAndRunResult}}
 	root, buf := newMCPRoot(fake)
