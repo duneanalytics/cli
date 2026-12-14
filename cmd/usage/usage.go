@@ -1,11 +1,14 @@
 package usage
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/duneanalytics/cli/cmdutil"
 	"github.com/duneanalytics/cli/output"
@@ -63,6 +66,11 @@ func runUsage(cmd *cobra.Command, _ []string) error {
 	if cmd.Flags().Changed("limit") && len(groupBy) == 0 {
 		return errors.New("--limit needs --group-by")
 	}
+	for _, g := range groupBy {
+		if !slices.Contains(usageGroups, g) {
+			return fmt.Errorf("invalid --group-by %q: use %s", g, strings.Join(usageGroups, ", "))
+		}
+	}
 
 	var (
 		resp *models.UsageResponse
@@ -77,17 +85,23 @@ func runUsage(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	// The REST API has no breakdown; the MCP tool getUsage does.
-	var bd *breakdown
+	var (
+		bd    *breakdown
+		bdRaw json.RawMessage
+	)
 	if len(groupBy) > 0 {
 		args := cmdutil.ToolArgs(cmd, map[string]string{"start-date": "start", "end-date": "end", "limit": "limit"})
 		args["group_by"] = groupBy
 		var res struct {
-			Breakdown *breakdown `json:"breakdown"`
+			Breakdown json.RawMessage `json:"breakdown"`
 		}
 		if _, err := cmdutil.CallTool(cmd, "getUsage", args, &res); err != nil {
 			return err
 		}
-		bd = res.Breakdown
+		bdRaw = res.Breakdown
+		if err := json.Unmarshal(bdRaw, &bd); err != nil {
+			return fmt.Errorf("reading the usage breakdown: %w", err)
+		}
 	}
 
 	w := cmd.OutOrStdout()
@@ -96,10 +110,15 @@ func runUsage(cmd *cobra.Command, _ []string) error {
 		if bd == nil {
 			return output.PrintJSON(w, resp)
 		}
+		// The MCP's camelCase keys, renamed to match the REST fields beside them.
+		var tree any
+		if err := json.Unmarshal(bdRaw, &tree); err != nil {
+			return err
+		}
 		return output.PrintJSON(w, struct {
 			*models.UsageResponse
-			Breakdown *breakdown `json:"breakdown"`
-		}{resp, bd})
+			Breakdown any `json:"breakdown"`
+		}{resp, snakeKeys(tree)})
 	default:
 		fmt.Fprintf(w, "Private Queries:      %d\n", resp.PrivateQueries)
 		fmt.Fprintf(w, "Private Dashboards:   %d\n", resp.PrivateDashboards)
@@ -125,6 +144,37 @@ func runUsage(cmd *cobra.Command, _ []string) error {
 		}
 		return nil
 	}
+}
+
+// usageGroups are the group_by values the Dune MCP's getUsage accepts.
+var usageGroups = []string{"record_type", "product", "user", "query", "day"}
+
+// snakeKeys renames every object key in a decoded JSON value from camelCase to
+// snake_case, e.g. mostExpensiveRecords to most_expensive_records.
+func snakeKeys(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, x := range v {
+			var b strings.Builder
+			for i, r := range k {
+				if unicode.IsUpper(r) {
+					if i > 0 {
+						b.WriteByte('_')
+					}
+					r = unicode.ToLower(r)
+				}
+				b.WriteRune(r)
+			}
+			out[b.String()] = snakeKeys(x)
+		}
+		return out
+	case []any:
+		for i, x := range v {
+			v[i] = snakeKeys(x)
+		}
+	}
+	return v
 }
 
 // breakdown is the breakdown the Dune MCP's getUsage returns for group_by.
@@ -171,17 +221,17 @@ type expensiveItem struct {
 
 func printBreakdown(w io.Writer, b *breakdown) {
 	fmt.Fprintf(w, "\nCredits from %s to %s UTC: %.2f in %d records\n",
-		minute(b.PeriodStart), minute(b.PeriodEnd), b.TotalCredits, b.RecordCount)
+		formatMinute(b.PeriodStart), formatMinute(b.PeriodEnd), b.TotalCredits, b.RecordCount)
 	groups := []struct {
 		title string
 		rows  []spend
 		key   func(spend) []string
 		cols  []string
 	}{
-		{"record type", b.ByRecordType, func(s spend) []string { return []string{str(s.RecordType)} }, []string{"RECORD TYPE"}},
-		{"product", b.ByProduct, func(s spend) []string { return []string{str(s.Product)} }, []string{"PRODUCT"}},
+		{"record type", b.ByRecordType, func(s spend) []string { return []string{orDash(s.RecordType)} }, []string{"RECORD TYPE"}},
+		{"product", b.ByProduct, func(s spend) []string { return []string{orDash(s.Product)} }, []string{"PRODUCT"}},
 		{"user", b.ByUser, func(s spend) []string { return []string{userName(s.User)} }, []string{"USER"}},
-		{"query", b.ByQuery, func(s spend) []string { return []string{id(s.QueryID), str(s.QueryName)} }, []string{"QUERY ID", "QUERY"}},
+		{"query", b.ByQuery, func(s spend) []string { return []string{idOrDash(s.QueryID), orDash(s.QueryName)} }, []string{"QUERY ID", "QUERY"}},
 		{"day", b.ByDay, func(s spend) []string { return []string{s.Date} }, []string{"DAY"}},
 	}
 	for _, g := range groups {
@@ -199,16 +249,16 @@ func printBreakdown(w io.Writer, b *breakdown) {
 		fmt.Fprintln(w, "\nCostliest records:")
 		rows := make([][]string, len(b.MostExpensiveRecords))
 		for i, r := range b.MostExpensiveRecords {
-			rows[i] = []string{minute(r.Timestamp), str(r.Product), str(r.RecordType), fmt.Sprintf("%.2f", r.Credits),
-				userName(r.User), id(r.QueryID), str(r.ExecutionID)}
+			rows[i] = []string{formatMinute(r.Timestamp), orDash(r.Product), orDash(r.RecordType), fmt.Sprintf("%.2f", r.Credits),
+				userName(r.User), idOrDash(r.QueryID), orDash(r.ExecutionID)}
 		}
 		output.PrintTable(w, []string{"TIME (UTC)", "PRODUCT", "RECORD TYPE", "CREDITS", "USER", "QUERY ID", "EXECUTION ID"}, rows)
 	}
 }
 
-// minute shows an ISO timestamp to the minute. The period end is exclusive, so
+// formatMinute shows an ISO timestamp to the minute. The period end is exclusive, so
 // --end-date 2026-11-30 shows as 2026-12-01 00:00.
-func minute(ts string) string {
+func formatMinute(ts string) string {
 	ts = strings.Replace(ts, "T", " ", 1)
 	if len(ts) > 16 {
 		return ts[:16]
@@ -216,14 +266,14 @@ func minute(ts string) string {
 	return ts
 }
 
-func str(s *string) string {
+func orDash(s *string) string {
 	if s == nil {
 		return "-"
 	}
 	return *s
 }
 
-func id(n *int64) string {
+func idOrDash(n *int64) string {
 	if n == nil {
 		return "-"
 	}
