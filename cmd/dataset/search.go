@@ -27,8 +27,9 @@ func newSearchCmd() *cobra.Command {
 			"WHERE block_month >= DATE '2026-01-01') to cut query cost. With -o json the top 3 hits also carry\n" +
 			"their columns and types; --include-schema adds the schema of every result.\n\n" +
 			"A table that holds licensed third-party data (such as ISIN or CUSIP data) comes\n" +
-			"with a licence notice: follow its terms before showing, exporting, or passing on\n" +
-			"those values.\n\n" +
+			"with a licence notice in these results: follow its terms before showing,\n" +
+			"exporting, or passing on those values. If the notices cannot be read, a warning\n" +
+			"says so.\n\n" +
 			"For contract-specific lookup, use 'dune dataset search-by-contract' instead.\n\n" +
 			"Examples:\n" +
 			"  dune dataset search --query \"uniswap swaps\"\n" +
@@ -177,7 +178,7 @@ func addMCPColumns(cmd *cobra.Command, results []searchResult) {
 		} `json:"results"`
 	}
 	if _, err := cmdutil.CallTool(cmd, "searchTables", args, &res); err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not read partition columns: %v\n", err)
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not read partition columns or licence notices: %v\n", err)
 		return
 	}
 	for _, extra := range res.Results {

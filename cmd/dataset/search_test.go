@@ -128,7 +128,7 @@ func TestSearchWithoutTheMCPKeepsTheAPIResults(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, "dex.trades")
 	assert.Contains(t, out, "2 of 144 results")
-	assert.Equal(t, "warning: could not read partition columns: mcp unavailable\n", stderr)
+	assert.Equal(t, "warning: could not read partition columns or licence notices: mcp unavailable\n", stderr)
 }
 
 // Scripts iterate over .results, so no hits must print [] rather than null.
@@ -190,6 +190,8 @@ func TestSearchShowsTheLicenceNotice(t *testing.T) {
 	_, out, _, err := runSearch(t, fake, "--query", "isin")
 	require.NoError(t, err)
 	assert.Contains(t, out, "\ndex.trades: LICENSED DATA. Columns isin hold third-party data licensed to Dune.\n")
+	// The REST mock also returns my.private_table, which has no notice.
+	assert.Contains(t, out, "my.private_table")
 	assert.NotContains(t, out, "my.private_table: ")
 
 	_, out, _, err = runSearch(t, fake, "--query", "isin", "-o", "json")
