@@ -190,10 +190,20 @@ func TestSearchShowsTheLicenceNotice(t *testing.T) {
 	_, out, _, err := runSearch(t, fake, "--query", "isin")
 	require.NoError(t, err)
 	assert.Contains(t, out, "\ndex.trades: LICENSED DATA. Columns isin hold third-party data licensed to Dune.\n")
+	// The REST mock also returns my.private_table, which has no notice.
+	assert.Contains(t, out, "my.private_table")
 	assert.NotContains(t, out, "my.private_table: ")
 
 	_, out, _, err = runSearch(t, fake, "--query", "isin", "-o", "json")
 	require.NoError(t, err)
 	assert.Contains(t, out, `"licence_notice": "LICENSED DATA. Columns isin hold third-party data licensed to Dune."`)
 	assert.Contains(t, out, `"data_licences"`)
+}
+
+func TestSearchWarnsWhenLicenceNoticesAreUnavailable(t *testing.T) {
+	fake := &dunemcptest.Fake{Errors: map[string]error{"searchTables": errors.New("boom")}}
+	_, out, stderr, err := runSearch(t, fake, "--query", "isin")
+	require.NoError(t, err)
+	assert.Contains(t, out, "dex.trades")
+	assert.Contains(t, stderr, "could not read partition columns or licence notices: boom")
 }
