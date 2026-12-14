@@ -26,6 +26,10 @@ func newSearchCmd() *cobra.Command {
 			"result lists the columns the table is partitioned by: filter on them in SQL (e.g.\n" +
 			"WHERE block_month >= DATE '2026-01-01') to cut query cost. With -o json the top 3 hits also carry\n" +
 			"their columns and types; --include-schema adds the schema of every result.\n\n" +
+			"A table that holds licensed third-party data (such as ISIN or CUSIP data) comes\n" +
+			"with a licence notice in these results: follow its terms before showing,\n" +
+			"exporting, or passing on those values. If the notices cannot be read, a warning\n" +
+			"says so.\n\n" +
 			"For contract-specific lookup, use 'dune dataset search-by-contract' instead.\n\n" +
 			"Examples:\n" +
 			"  dune dataset search --query \"uniswap swaps\"\n" +
@@ -55,11 +59,13 @@ func newSearchCmd() *cobra.Command {
 }
 
 // searchResult is a hit from the Dune API's dataset search, plus the partition
-// columns and top-hit columns that only the Dune MCP's searchTables returns.
+// columns, top-hit columns and licence notice that only the Dune MCP's
+// searchTables returns.
 type searchResult struct {
 	models.SearchDatasetResult
 	PartitionColumns []string        `json:"partition_columns,omitempty"`
 	Columns          json.RawMessage `json:"columns,omitempty"`
+	LicenceNotice    string          `json:"licence_notice,omitempty"`
 }
 
 type searchResponse struct {
@@ -138,12 +144,17 @@ func runSearch(cmd *cobra.Command, _ []string) error {
 		}
 		output.PrintTable(w, columns, rows)
 		fmt.Fprintf(w, "\n%d of %d results\n", len(resp.Results), resp.Total)
+		for _, r := range resp.Results {
+			if r.LicenceNotice != "" {
+				fmt.Fprintf(w, "\n%s: %s\n", r.FullName, r.LicenceNotice)
+			}
+		}
 		return nil
 	}
 }
 
-// addMCPColumns adds the partition columns and columns that the Dune MCP's
-// searchTables reports for the same search, matched by table name. They are
+// addMCPColumns adds the partition columns, columns and licence notice that the
+// Dune MCP's searchTables reports for the same search, matched by table name. They are
 // extras: when the MCP call fails the results keep only the REST fields.
 func addMCPColumns(cmd *cobra.Command, results []searchResult) {
 	if len(results) == 0 {
@@ -163,10 +174,11 @@ func addMCPColumns(cmd *cobra.Command, results []searchResult) {
 			FullName         string          `json:"full_name"`
 			PartitionColumns []string        `json:"partition_columns"`
 			Columns          json.RawMessage `json:"columns"`
+			LicenceNotice    string          `json:"licence_notice"`
 		} `json:"results"`
 	}
 	if _, err := cmdutil.CallTool(cmd, "searchTables", args, &res); err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not read partition columns: %v\n", err)
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not read partition columns or licence notices: %v\n", err)
 		return
 	}
 	for _, extra := range res.Results {
@@ -174,6 +186,7 @@ func addMCPColumns(cmd *cobra.Command, results []searchResult) {
 			if results[i].FullName == extra.FullName {
 				results[i].PartitionColumns = extra.PartitionColumns
 				results[i].Columns = extra.Columns
+				results[i].LicenceNotice = extra.LicenceNotice
 			}
 		}
 	}
