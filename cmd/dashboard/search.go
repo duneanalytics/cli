@@ -16,7 +16,8 @@ func newSearchCmd() *cobra.Command {
 			"dashboard ID, or the owner and slug for 'dune dashboard get'. Results include public\n" +
 			"dashboards and the private ones you or your team can access; --owned-only keeps only\n" +
 			"the ones the API key's user or team owns.\n\n" +
-			"Without --query, lists the dashboards the API key's user or team owns, newest first.\n\n" +
+			"Without --query, lists the dashboards the API key's user or team owns, newest first;\n" +
+			"--owned-only then changes nothing.\n\n" +
 			"Examples:\n" +
 			"  dune dashboard search\n" +
 			"  dune dashboard search --query dex\n" +
