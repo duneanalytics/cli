@@ -253,3 +253,17 @@ func TestUsageRejectsAnUnknownGroup(t *testing.T) {
 	assert.EqualError(t, err, `invalid --group-by "team": use record_type, product, user, query, day`)
 	assert.Empty(t, fake.Calls)
 }
+
+func TestUsageGroupByWithoutABreakdownPrintsTheSummary(t *testing.T) {
+	for _, result := range []string{`{"creditsUsed":450}`, `{"creditsUsed":450,"breakdown":null}`} {
+		fake := &dunemcptest.Fake{Results: map[string]string{"getUsage": result}}
+		out, err := runBreakdown(t, fake, "--group-by", "query")
+		require.NoError(t, err, result)
+		assert.Contains(t, out, "Private Queries:      5", result)
+		assert.NotContains(t, out, "Credits from", result)
+
+		out, err = runBreakdown(t, fake, "--group-by", "query", "-o", "json")
+		require.NoError(t, err, result)
+		assert.NotContains(t, out, "breakdown", result)
+	}
+}
