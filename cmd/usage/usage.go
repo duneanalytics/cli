@@ -28,7 +28,7 @@ func NewUsageCmd() *cobra.Command {
 			"  - Storage bytes used vs. allowed\n" +
 			"  - Credits used and included per billing period\n\n" +
 			"Optionally filter by date range with --start-date and --end-date.\n\n" +
-			"--group-by breaks the credits down by record_type, product, user, query, or day,\n" +
+			"--group-by breaks the credits down by " + strings.Join(usageGroups, ", ") + ",\n" +
 			"as in Usage > Activity on dune.com, and lists the costliest records. It covers the\n" +
 			"current billing period, or --start-date to --end-date (UTC days, both included),\n" +
 			"for at most 92 days.\n\n" +
@@ -43,7 +43,7 @@ func NewUsageCmd() *cobra.Command {
 
 	cmd.Flags().String("start-date", "", "filter usage from this date (YYYY-MM-DD format)")
 	cmd.Flags().String("end-date", "", "filter usage up to this date (YYYY-MM-DD format)")
-	cmd.Flags().StringSlice("group-by", nil, "break credits down by record_type, product, user, query, or day (comma-separated)")
+	cmd.Flags().StringSlice("group-by", nil, "break credits down by "+strings.Join(usageGroups, ", ")+" (comma-separated)")
 	cmd.Flags().Int("limit", 0, "rows per breakdown and costliest records to list, 1-50 (default 10); needs --group-by")
 	output.AddFormatFlag(cmd, "text")
 
@@ -66,7 +66,10 @@ func runUsage(cmd *cobra.Command, _ []string) error {
 	if cmd.Flags().Changed("limit") && len(groupBy) == 0 {
 		return errors.New("--limit needs --group-by")
 	}
-	for _, g := range groupBy {
+	for i, g := range groupBy {
+		// pflag keeps the space in "query, user".
+		g = strings.TrimSpace(g)
+		groupBy[i] = g
 		if !slices.Contains(usageGroups, g) {
 			return fmt.Errorf("invalid --group-by %q: use %s", g, strings.Join(usageGroups, ", "))
 		}
@@ -86,25 +89,21 @@ func runUsage(cmd *cobra.Command, _ []string) error {
 	}
 	// The REST API has no breakdown; the MCP tool getUsage does.
 	var (
-		bd    *breakdown
-		bdRaw json.RawMessage
+		bd  *breakdown
+		raw json.RawMessage
 	)
 	if len(groupBy) > 0 {
 		args := cmdutil.ToolArgs(cmd, map[string]string{"start-date": "start", "end-date": "end", "limit": "limit"})
 		args["group_by"] = groupBy
+		// A missing or null breakdown leaves bd nil: the plain summary prints.
 		var res struct {
-			Breakdown json.RawMessage `json:"breakdown"`
+			Breakdown *breakdown `json:"breakdown"`
 		}
-		if _, err := cmdutil.CallTool(cmd, "getUsage", args, &res); err != nil {
+		var err error
+		if raw, err = cmdutil.CallTool(cmd, "getUsage", args, &res); err != nil {
 			return err
 		}
-		// No breakdown in the result: print the plain summary, as before.
-		if len(res.Breakdown) > 0 && string(res.Breakdown) != "null" {
-			bdRaw = res.Breakdown
-			if err := json.Unmarshal(bdRaw, &bd); err != nil {
-				return fmt.Errorf("reading the usage breakdown: %w", err)
-			}
-		}
+		bd = res.Breakdown
 	}
 
 	w := cmd.OutOrStdout()
@@ -114,14 +113,16 @@ func runUsage(cmd *cobra.Command, _ []string) error {
 			return output.PrintJSON(w, resp)
 		}
 		// The MCP's camelCase keys, renamed to match the REST fields beside them.
-		var tree any
-		if err := json.Unmarshal(bdRaw, &tree); err != nil {
+		var tree struct {
+			Breakdown any `json:"breakdown"`
+		}
+		if err := json.Unmarshal(raw, &tree); err != nil {
 			return err
 		}
 		return output.PrintJSON(w, struct {
 			*models.UsageResponse
 			Breakdown any `json:"breakdown"`
-		}{resp, snakeKeys(tree)})
+		}{resp, snakeKeys(tree.Breakdown)})
 	default:
 		fmt.Fprintf(w, "Private Queries:      %d\n", resp.PrivateQueries)
 		fmt.Fprintf(w, "Private Dashboards:   %d\n", resp.PrivateDashboards)
@@ -152,24 +153,13 @@ func runUsage(cmd *cobra.Command, _ []string) error {
 // usageGroups are the group_by values the Dune MCP's getUsage accepts.
 var usageGroups = []string{"record_type", "product", "user", "query", "day"}
 
-// snakeKeys renames every object key in a decoded JSON value from camelCase to
-// snake_case, e.g. mostExpensiveRecords to most_expensive_records.
+// snakeKeys renames every object key in a decoded JSON value with snakeCase.
 func snakeKeys(v any) any {
 	switch v := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(v))
 		for k, x := range v {
-			var b strings.Builder
-			for i, r := range k {
-				if unicode.IsUpper(r) {
-					if i > 0 {
-						b.WriteByte('_')
-					}
-					r = unicode.ToLower(r)
-				}
-				b.WriteRune(r)
-			}
-			out[b.String()] = snakeKeys(x)
+			out[snakeCase(k)] = snakeKeys(x)
 		}
 		return out
 	case []any:
@@ -302,4 +292,21 @@ func validateDateFlag(value, name string) error {
 		return fmt.Errorf("invalid --%s: expected YYYY-MM-DD format", name)
 	}
 	return nil
+}
+
+// snakeCase turns a camelCase key into snake_case, e.g. mostExpensiveRecords to
+// most_expensive_records. It assumes no acronyms: queryID would become
+// query_i_d. Every key getUsage's breakdown sends today is plain camelCase.
+func snakeCase(k string) string {
+	var b strings.Builder
+	for i, r := range k {
+		if unicode.IsUpper(r) {
+			if i > 0 {
+				b.WriteByte('_')
+			}
+			r = unicode.ToLower(r)
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
