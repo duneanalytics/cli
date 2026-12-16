@@ -267,3 +267,10 @@ func TestUsageGroupByWithoutABreakdownPrintsTheSummary(t *testing.T) {
 		assert.NotContains(t, out, "breakdown", result)
 	}
 }
+
+func TestUsageGroupByTrimsSpacesAfterCommas(t *testing.T) {
+	fake := &dunemcptest.Fake{Results: map[string]string{"getUsage": breakdownResult}}
+	_, err := runBreakdown(t, fake, "--group-by", "query, user")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"group_by":["query","user"]}`, fake.Last().Args)
+}
