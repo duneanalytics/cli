@@ -29,6 +29,17 @@ func TestResultsShowsStoredRunWithItsAge(t *testing.T) {
 	assert.Contains(t, out, "1 of 3 rows")
 }
 
+func TestResultsPrintsLargeNumbersInFull(t *testing.T) {
+	fake := &dunemcptest.Fake{Results: map[string]string{"getLatestQueryResult": `{"queryId":42,
+		"queryUrl":"https://dune.com/queries/42","parameters":[{"key":"min_block","value":24000000}],
+		"executionId":"01E","state":"COMPLETED","resultMetadata":{"columns":[{"name":"block_number"}],
+		"totalRowCount":1},"data":{"rows":[{"block_number":24123456}]}}`}}
+	out, err := runResults(fake, "42")
+	require.NoError(t, err)
+	assert.Contains(t, out, "Parameter:   min_block = 24000000\n")
+	assert.Contains(t, out, "block_number\n24123456\n")
+}
+
 func TestResultsWithoutStoredRunPrintsTheNotice(t *testing.T) {
 	fake := &dunemcptest.Fake{Results: map[string]string{"getLatestQueryResult": `{"queryId":42,
 		"queryUrl":"https://dune.com/queries/42","notice":"This query has no stored result for its current SQL."}`}}

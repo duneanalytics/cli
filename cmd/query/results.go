@@ -84,7 +84,7 @@ func runResults(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(w, "Executed at: %s\n", res.ExecutedAt)
 	}
 	for _, p := range res.Parameters {
-		fmt.Fprintf(w, "Parameter:   %s = %v\n", p.Key, p.Value)
+		fmt.Fprintf(w, "Parameter:   %s = %s\n", p.Key, output.FormatValue(p.Value))
 	}
 	fmt.Fprintln(w)
 	printExecutionResult(w, res.executionResult)
