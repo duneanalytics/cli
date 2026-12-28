@@ -59,6 +59,21 @@ func TestRunSuccess(t *testing.T) {
 	assert.Contains(t, out, "2 rows")
 }
 
+func TestRunPrintsLargeNumbersInFull(t *testing.T) {
+	mock := newWaitMock(t, &models.ResultsResponse{
+		State: "QUERY_STATE_COMPLETED",
+		Result: models.Result{
+			Metadata: models.ResultMetadata{ColumnNames: []string{"block_number"}},
+			Rows:     []map[string]any{{"block_number": float64(24123456)}},
+		},
+	}, nil)
+
+	root, buf := newTestRoot(mock)
+	root.SetArgs([]string{"query", "run", "4125432"})
+	require.NoError(t, root.Execute())
+	assert.Equal(t, "block_number\n24123456\n\n1 rows\n", buf.String())
+}
+
 func TestRunJSONOutput(t *testing.T) {
 	mock := newWaitMock(t, testResultsResponse, nil)
 
